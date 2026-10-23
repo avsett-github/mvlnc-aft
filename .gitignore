@@ -1,0 +1,10 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+Rplots.pdf
+*.aux
+*.log
+*.out
+.DS_Store
+Thumbs.db
