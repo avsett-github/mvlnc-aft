@@ -1,0 +1,30 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,caption}
+\pagestyle{empty}
+\begin{document}
+\renewcommand{\thetable}{S1}
+\begin{table}[htbp]
+\centering
+\caption{Performance of the clustered MVLNC estimator under covariance misspecification with varying non-separability parameter $\delta \in \{0, 0.5, 1\}$ ($K = 30$ clusters, 35\% right-censoring, $R = 100$ replications).}
+\label{tab:misspecification}
+\fontsize{9}{11}\selectfont
+\setlength{\tabcolsep}{5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|lcccccc|}
+\hline
+Specification & $\delta$ & \shortstack{Mean\\$\|\widehat{\mathbf{B}} - \mathbf{B}_0\|_F$} & \shortstack{Mean\\$\|\widehat{\boldsymbol{\Sigma}} - \boldsymbol{\Sigma}_0\|_F$} & \shortstack{Mean\\$\|\widehat{\mathbf{A}} - \mathbf{A}_\delta\|_F$} & \shortstack{Mean\\$\|\widehat{\mathbf{E}} - \mathbf{E}_\delta\|_F$} & \shortstack{Mean $\widehat{\rho}$\\(SD)} \\
+\hline
+Correctly Specified & 0.0 & 0.0742 & 0.0364 & 0.0244 & 0.0232 & 0.0976 (0.0180) \\
+Moderate Departure & 0.5 & 0.0811 & 0.1121 & 0.1088 & 0.0237 & 0.1382 (0.0270) \\
+Severe Departure & 1.0 & 0.0810 & 0.2446 & 0.2431 & 0.0247 & 0.1880 (0.0395) \\
+\hline
+\end{tabular}%
+}
+\par\vspace{0.8ex}\noindent
+\begin{minipage}{\linewidth}
+\footnotesize
+\textit{Note:} $\delta = 0$ corresponds to the true separable Kronecker structure. For $\delta > 0$, cluster- and subject-level covariances $\mathbf{A}_\delta$ and $\mathbf{E}_\delta$ depart from strict proportionality.
+\end{minipage}
+\end{table}
+\end{document}

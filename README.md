@@ -1,71 +1,73 @@
 # mvlnc-aft
 
-**Clustered Matrix-Variate Log-Normal Accelerated Failure Time (AFT) Survival Regression with Ragged Dimensions and Right Censoring**
+**Matrix-Variate Log-Normal Regression for Correlated Right-Censored Survival Data under Ragged Institutional Dimensions**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![R](https://img.shields.io/badge/R-%3E%3D%204.0.0-blue.svg)](https://www.r-project.org/)
 
-This repository provides the official implementation, replication routines, and standalone publication tables and figures for the manuscript:
+This repository accompanies the manuscript:
 
-> **"A Clustered Matrix-Variate Log-Normal Survival Model for Paired Kidney Transplant Endpoints under Ragged Institutional Dimensions"**  
-> *Biometrics* (Submitted).
+> **"A Matrix-Variate Log-Normal Regression Framework for Correlated Right-Censored Survival Data: Application to Kidney Transplantation"**
+> *Statistica Sinica* (Submitted).
 
 ---
 
-## Overview
+## Model Formulation
 
-The `mvlnc-aft` package provides tools for joint survival regression of multiple correlated failure times (e.g., allograft failure and recipient mortality) clustered within institutions (e.g., hospital transplant centers) with highly unequal patient volumes (*ragged dimensions*):
+Let $\boldsymbol{\mathcal{T}}_k = (T_{k,j,s}) \in \mathbb{R}_+^{p \times n_k}$ denote the matrix of $p$ correlated survival times across $n_k$ subjects in center $k \in \{1, \dots, K\}$, with possibly unequal center sizes $n_1, \dots, n_K$. On the logarithmic scale $\boldsymbol{\mathcal{Y}}_k = \log \boldsymbol{\mathcal{T}}_k \in \mathbb{R}^{p \times n_k}$, given covariate matrices $\mathbf{X}_k \in \mathbb{R}^{r \times n_k}$, the clustered matrix-variate log-normal accelerated failure time (AFT) model specifies
 
-$$\mathbf{Y}_{k,s} = \mathbf{B}\mathbf{X}_{k,s} + \mathbf{u}_k + \boldsymbol{\epsilon}_{k,s}$$
+$$\boldsymbol{\mathcal{Y}}_k \sim \mathcal{N}_{p \times n_k}\!\left(\mathbf{B}\mathbf{X}_k,\; \boldsymbol{\Sigma},\; \boldsymbol{\Psi}_k(\rho)\right), \qquad k = 1, \dots, K,$$
 
 where:
-- $\mathbf{u}_k \sim \mathcal{N}_p(\mathbf{0}, \rho\boldsymbol{\Sigma})$ represents center-level shared frailties,
-- $\boldsymbol{\epsilon}_{k,s} \sim \mathcal{N}_p(\mathbf{0}, (1-\rho)\boldsymbol{\Sigma})$ captures subject-level residual error,
-- $\rho \in (0, 1)$ governs intra-cluster institutional correlation,
-- $\boldsymbol{\Sigma}$ captures cross-endpoint contemporaneous dependence.
+- $\mathbf{B} \in \mathbb{R}^{p \times r}$ collects endpoint-specific regression coefficients ($\exp([\mathbf{B}]_{jm})$ gives the Time Ratio),
+- $\boldsymbol{\Sigma} \in \mathbb{R}^{p \times p}$ is the positive definite cross-endpoint residual covariance matrix,
+- $\boldsymbol{\Psi}_k(\rho) = (1 - \rho)\mathbf{I}_{n_k} + \rho\mathbf{1}_{n_k}\mathbf{1}_{n_k}^\top$ captures exchangeable intra-cluster correlation across subjects within center $k$.
 
-Through an exact stochastic factorization (SFE), the likelihood avoids high-dimensional truncated multivariate Gaussian integrals, reducing cluster-level evaluations to two-dimensional Gauss-Hermite quadrature and closed-form CM updates with a Sherman-Morrison 1D profile search for $\rho$.
+Estimation uses an expectation--conditional maximization (ECM) algorithm combining 2D Gauss-Hermite quadrature over center-level random effects with conditional subject-level truncated normal moments, closed-form CM updates for $\mathbf{B}$ and $\boldsymbol{\Sigma}$, and a 1D Sherman--Morrison profile search for $\rho$.
 
 ---
 
 ## Repository Structure
 
-```
+```text
 mvlnc-aft/
-├── demo.R                      # End-to-end demo runnable on laptop in < 60s
-├── README.md                   # Repository overview and instructions
-├── LICENSE                     # MIT open-source license
-├── R/                          # Modular core routines (strictly <= 80 chars)
-│   ├── fit_mvlnc.R             # Exact ECM estimator with 2D GH quadrature
-│   ├── simulate_mvlnc.R        # Clustered survival data simulator with censoring
-│   ├── residuals_mvlnc.R       # Randomized-normal residual diagnostics (Eq. 16)
-│   └── utils_mvlnc.R           # S3 methods, summaries, and Time Ratio conversions
-├── data/                       # Prepared data files
-│   ├── Kidney_Prepared_Data_reg1.rds   # OPTN Region 1 transplant registry (K=16, N=8,730)
-│   └── exploratory_marginal_qq_curves.csv # 20 randomized-normal Q-Q draws (7,960 rows)
-├── figures/                    # Reproduction scripts and publication figures
-│   ├── plot_ragged_observation_map.R   # Generates Figure 2 (ragged observation map)
-│   ├── plot_residual_qq.R              # Generates Figure 3 (marginal randomized Q-Q)
-│   ├── figure1_simulation_boxplots.pdf # Figure 1 (Monte Carlo boxplots)
-│   ├── figure2_ragged_observation_map.pdf # Figure 2
-│   └── figure3_residual_qq.pdf         # Figure 3
-├── tables/                     # Standalone compilable LaTeX table documents & PDFs
-│   ├── Table1_MLE.tex          # Table 1: Application MLEs & bootstrap CIs
-│   ├── Table1_MLE.pdf          # 1-page compilable PDF
-│   ├── Table2_Simulation.tex   # Table 2: Parameter recovery simulation results
-│   ├── Table2_Simulation.pdf   # 1-page compilable PDF
-│   ├── WebTable_Misspecification.tex # Web Table 1: Covariance misspecification study
-│   └── WebTable_Misspecification.pdf # 1-page compilable PDF
-├── simulation/                 # Simulation results and table generation
-│   ├── reproduce_tables.R      # Generates standalone .tex files from CSVs
-│   └── results/                # Precomputed Monte Carlo CSV and RDS summaries
-│       ├── Master_Simulation_Table1.csv
-│       ├── Master_Misspecification_Table.csv
-│       └── Region1_Bootstrap_SE_Summary_Table.csv
-└── hpc/                        # Cluster batch scripts and documentation
-    ├── README.md               # Details on multi-core HPC memory reservation
-    ├── submit_region1_application.sh # Slurm batch script for Region 1 fit
-    └── submit_bootstrap_array.sh     # Slurm array script for B=100 bootstrap replicates
+|-- demo.R                         # Simulated end-to-end demo (< 15s, 1 core)
+|-- README.md                      # Overview and replication guide
+|-- LICENSE                        # MIT License
+|-- R/                             # Core model, simulation, and diagnostic functions
+|   |-- fit_mvlnc.R                # Clustered MVLNC ECM estimator
+|   |-- simulate_mvlnc.R           # Clustered survival data generator with censoring
+|   |-- residuals_mvlnc.R          # Joint center-level Mahalanobis Q-Q diagnostics
+|   +-- utils_mvlnc.R              # S3 methods and natural-scale correlations
+|-- data/
+|   +-- Kidney_Prepared_Data_reg1.rds # OPTN Region 1 cohort (K = 16, N = 8,730)
+|-- figures/                       # Reproducible plotting scripts & vector PDFs
+|   |-- plot_simulation_figures.R  # Main Fig 1 & Supplement Figs S1-S6
+|   |-- plot_misspecification_figures.R # Main Fig 2 (covariance misspecification)
+|   |-- plot_ragged_observation_map.R   # Main Fig 3 (censoring structure map)
+|   |-- plot_residual_qq.R         # Main Fig 4 (center Mahalanobis Q-Q)
+|   +-- *.pdf                      # 10 publication PDF figures
+|-- tables/                        # Standalone Statistica Sinica LaTeX tables & PDFs
+|   |-- Table1_Simulation.tex/.pdf # Parameter recovery summary (12 scenarios)
+|   |-- Table2_Application_MLE.tex/.pdf # Region 1 MLEs & 95% bootstrap CIs
+|   +-- Table_Misspecification.tex/.pdf # Non-separability sensitivity summary
+|-- simulation/
+|   |-- reproduce_tables.R         # Generates standalone .tex tables from CSVs/RDS
+|   +-- results/                   # Compact replicate CSVs and sanitized RDS outputs
+|       |-- Simulation_Replicates_Summary.csv
+|       |-- Misspecification_Replicates_Summary.csv
+|       |-- Master_Simulation_Table1.csv
+|       |-- Master_Misspecification_Table.csv
+|       |-- Region1_Fitted_MLE.rds
+|       |-- Region1_Residual_QQ_Summary.rds
+|       |-- Region1_Bootstrap_SE_Summary_Table.csv
+|       +-- Region1_Bootstrap_SE_Consolidated_Results.rds
++-- hpc/                           # Slurm batch & R scripts for cluster runs
+    |-- README.md
+    |-- run_application.R / submit_application.sh
+    |-- run_bootstrap.R   / submit_bootstrap_array.sh
+    |-- run_simulation.R  / submit_simulation_array.sh
+    +-- run_misspecification.R / submit_misspecification.sh
 ```
 
 ---
@@ -74,48 +76,51 @@ mvlnc-aft/
 
 ### Prerequisites
 
-The package requires **R (>= 4.0.0)** and the following CRAN packages:
+Requires **R (>= 4.0.0)** and the following CRAN packages:
 
 ```r
-install.packages(c("Matrix", "fastGHQuad", "MomTrunc", "mvtnorm", "ggplot2", "patchwork"))
+install.packages(c(
+  "Matrix", "fastGHQuad", "MomTrunc", "mvtnorm",
+  "TruncatedNormal", "ggplot2", "patchwork", "dplyr", "scales"
+))
 ```
 
-### Running the Quickstart Demo
+### Quickstart Demo (Simulated Data)
 
-A complete demonstration of synthetic data generation, Exact ECM estimation, Time Ratio interpretation, and randomized quantile residual diagnostics is provided in `demo.R`:
+`demo.R` generates synthetic clustered right-censored data via `simulate_mvlnc()`, fits the model with `Q_pts = 5` and `max_iter = 50` on a single core, evaluates natural-scale correlations, and computes center-level Mahalanobis Q-Q residuals in under 15 seconds:
 
 ```bash
 Rscript demo.R
 ```
 
-On a standard personal laptop, the demo executes sequentially in **under 10 seconds** using **less than 100 MB of RAM**.
+You can also customize the cluster count `K` and target censoring proportion `p_c` in `simulate_mvlnc(K = 15, p_c = 0.35)`.
 
 ---
 
 ## Fitting Real Transplant Registry Data
 
-To fit the clustered MVLNC model to the New England kidney transplant registry ($K = 16$ centers, $N = 8{,}730$ patients, $p = 2$ endpoints, $r = 24$ covariates):
+To fit the New England kidney transplant registry ($K = 16$ centers, $N = 8{,}730$ recipients, $p = 2$ endpoints, $r = 24$ predictors) with the manuscript settings ($Q = 9$ quadrature points, 200 max iterations, tolerance $10^{-4}$):
 
 ```r
 source("R/fit_mvlnc.R")
 source("R/utils_mvlnc.R")
 
-# Load prepared registry dataset
 dat <- readRDS("data/Kidney_Prepared_Data_reg1.rds")
 
-# Fit the model via Exact ECM (single core laptop execution)
+# Defaults to max physical cores minus 1; adjust n_cores as needed
+n_cores <- max(1L, parallel::detectCores(logical = FALSE) - 1L, na.rm = TRUE)
+
 fit <- fit_mvlnc(
   Y = dat$dados_list,
   cc = dat$cc_list,
   X = dat$X_list,
-  Q_pts = 5,
-  max_iter = 100,
+  Q_pts = 9,
+  max_iter = 200,
   tol = 1e-4,
-  n_cores = 1,
+  n_cores = n_cores,
   verbose = TRUE
 )
 
-# Print parameter estimates and clinical summaries
 print(fit)
 summary(fit)
 ```
@@ -124,45 +129,37 @@ summary(fit)
 
 ## Reproducing Figures and Tables
 
-### Figures
+### Figures (PDF)
 
-To reproduce the publication figures:
+Run from the repository root to regenerate all 10 manuscript and supplementary PDFs:
 
 ```bash
-# Figure 2: Ragged observation map across 16 centers
+Rscript figures/plot_simulation_figures.R
+Rscript figures/plot_misspecification_figures.R
 Rscript figures/plot_ragged_observation_map.R
-
-# Figure 3: Marginal randomized-normal Q-Q diagnostics
 Rscript figures/plot_residual_qq.R
 ```
 
-Outputs are saved as vector PDF files directly in `figures/`.
-
 ### Standalone LaTeX Tables
 
-To regenerate the standalone LaTeX table documents from precomputed simulation summaries:
+Regenerate all three *Statistica Sinica*-formatted tables programmatically from CSV/RDS summaries and compile them to single-page PDFs:
 
 ```bash
 Rscript simulation/reproduce_tables.R
-```
-
-Each table file in `tables/` is a self-contained, standalone LaTeX document. To compile them to single-page PDFs:
-
-```bash
 cd tables
-pdflatex Table1_MLE.tex
-pdflatex Table2_Simulation.tex
-pdflatex WebTable_Misspecification.tex
+pdflatex Table1_Simulation.tex
+pdflatex Table2_Application_MLE.tex
+pdflatex Table_Misspecification.tex
 ```
 
 ---
 
 ## High-Performance Computing (HPC)
 
-For large-scale simulations ($R = 1{,}200$ factorial fits) and full-scale cluster bootstrap standard errors ($B = 100$ resamples), Slurm job batch scripts are provided in `hpc/`. See [`hpc/README.md`](hpc/README.md) for execution details and memory considerations.
+Large-scale Monte Carlo experiments ($1{,}200$ parameter recovery fits and $300$ misspecification fits) and $B = 100$ cluster bootstrap resamples were executed on Slurm compute nodes. See [`hpc/README.md`](hpc/README.md) for script usage and memory guidelines.
 
 ---
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Released under the MIT License; see [LICENSE](LICENSE).

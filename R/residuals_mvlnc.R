@@ -1,232 +1,222 @@
-# ==============================================================================
-# Marginal Randomized-Normal Residual Diagnostics for MVLNC Models
-# Author: Aditya V. Sett
-# Description: Implements randomized quantile residuals for right-censored
-#              matrix-variate log-normal models following Equation (16)
-#              and Web Appendix F of the Biometrics manuscript.
-# ==============================================================================
+# Center-level Mahalanobis Q-Q residual diagnostics for MVLNC models.
 
-#' Compute Marginal Randomized-Normal Residuals for MVLNC Models
+draw_one_tail <- function(n, mu, sd, lower) {
+  log_tail <- stats::pnorm((lower - mu) / sd,
+                           lower.tail = FALSE, log.p = TRUE)
+  if (!is.finite(log_tail)) stop("Nonfinite univariate log tail.")
+  mu + sd * stats::qnorm(log(stats::runif(n)) + log_tail,
+                         lower.tail = FALSE, log.p = TRUE)
+}
+
+draw_two_tails <- function(n, mu, S, lower) {
+  x <- TruncatedNormal::rtmvnorm(
+    n = n, mu = as.vector(mu), sigma = S,
+    lb = as.vector(lower), ub = c(Inf, Inf)
+  )
+  x <- matrix(x, nrow = n, ncol = 2L)
+  if (any(!is.finite(x)) || any(sweep(x, 2L, lower, "-") < -1e-9)) {
+    stop("Invalid bivariate truncated-normal draw.")
+  }
+  x
+}
+
+complete_cluster_grid <- function(Y, cc, X, fit, post, n_completions) {
+  n <- ncol(Y)
+  base_mu <- fit$B %*% X
+  S <- (1 - fit$rho) * fit$Sigma
+  M_nodes <- length(post$weights)
+  chosen <- sample.int(M_nodes, n_completions,
+                       replace = TRUE, prob = post$weights)
+  complete <- array(rep(as.vector(Y), n_completions),
+                    dim = c(2L, n, n_completions))
+
+  for (node in unique(chosen)) {
+    reps <- which(chosen == node)
+    nr <- length(reps)
+    mu <- base_mu + post$nodes[node, ]
+    for (s in seq_len(n)) {
+      missing <- which(cc[, s] == 1L)
+      if (!length(missing)) next
+      if (length(missing) == 2L) {
+        draws <- draw_two_tails(nr, mu[, s], S, Y[, s])
+        complete[1L, s, reps] <- draws[, 1L]
+        complete[2L, s, reps] <- draws[, 2L]
+      } else {
+        j <- missing
+        t_idx <- 3L - j
+        cm <- mu[j, s] + S[j, t_idx] / S[t_idx, t_idx] *
+          (Y[t_idx, s] - mu[t_idx, s])
+        cv <- S[j, j] - S[j, t_idx]^2 / S[t_idx, t_idx]
+        complete[j, s, reps] <- draw_one_tail(nr, cm, sqrt(cv), Y[j, s])
+      }
+    }
+  }
+
+  list(completed = complete, chosen_nodes = chosen)
+}
+
+quadratic_distance <- function(R, S, rho) {
+  n <- ncol(R)
+  scaled <- solve(S, R)
+  a <- 1 / (1 - rho)
+  b <- -rho / ((1 - rho) * (1 + (n - 1) * rho))
+  val <- a * sum(R * scaled) + b * sum(rowSums(R) * rowSums(scaled))
+  if (!is.finite(val) || val < 0) stop("Invalid squared Mahalanobis distance.")
+  val
+}
+
+distance_to_normal <- function(distance, df) {
+  stats::qnorm(stats::pchisq(distance, df, lower.tail = FALSE, log.p = TRUE),
+               lower.tail = FALSE, log.p = TRUE)
+}
+
+#' Compute Joint Center-Level Residual Diagnostics for MVLNC Models
 #'
-#' Evaluates randomized-normal quantile residuals for right-censored survival
-#' data under the clustered matrix-variate log-normal model.
+#' Generates conditional completions of right-censored entries across centers,
+#' evaluates cluster Mahalanobis quadratic distances via Sherman-Morrison
+#' inversion, and transforms chi-square p-values to standard normal scores.
 #'
-#' @param fit an object of class \code{"mvlnc"} or list with components
-#'   B and Sigma
-#' @param Y list of response matrices (p x n_k). If NULL, uses data from fit
-#' @param cc list of censoring indicator matrices (p x n_k)
-#' @param X list of covariate design matrices (r x n_k)
-#' @param n_draws integer, number of independent uniform randomizations for
-#'   censored endpoints (default: 20)
-#' @param n_points integer, number of quantile evaluation coordinates
-#'   (default: 199)
-#' @param seed integer, optional random seed for reproducibility (default: 42)
-#'
-#' @return A list containing:
-#'   \item{residuals}{List of length p with matrices (N x n_draws) of residuals}
-#'   \item{qq_data}{Data frame of quantile coordinates
-#'     (endpoint, draw, probability, x, y)}
-#'   \item{standardized_thresholds}{List of length p with raw a_{k,j,s}}
-#'   \item{censoring}{List of length p with binary censoring indicators}
-#' @export
-residuals_mvlnc <- function(fit,
-                            Y = NULL,
-                            cc = NULL,
-                            X = NULL,
-                            n_draws = 20,
-                            n_points = 199,
-                            seed = 42) {
+#' @param fit fitted \code{"mvlnc"} object or list with B, Sigma, rho
+#' @param Y list of K response matrices (p x n_k)
+#' @param cc list of K censoring indicator matrices
+#' @param X list of K covariate design matrices
+#' @param n_completions integer conditional completions per center
+#'   (default: 100)
+#' @param Q_pts optional quadrature points per axis (defaults to fit$Q_pts or 9)
+#' @param seed optional random seed for reproducibility (default: 20261029)
+#' @return Object of class \code{"mvlnc_residuals"}
+residuals_mvlnc <- function(fit, Y, cc, X,
+                            n_completions = 100L,
+                            Q_pts = NULL,
+                            seed = 20261029L) {
+  if (!requireNamespace("TruncatedNormal", quietly = TRUE)) {
+    stop("Package 'TruncatedNormal' is required for residual completions.")
+  }
   if (!is.null(seed)) set.seed(seed)
-
-  B <- fit$B
-  Sigma <- fit$Sigma
-  p <- nrow(B)
 
   K <- length(Y)
   if (length(cc) != K || length(X) != K) {
-    stop("Y, cc, and X must have identical lengths.")
+    stop("Y, cc, and X must have identical lengths (K).")
+  }
+  p <- nrow(fit$B)
+  if (is.null(Q_pts)) {
+    Q_pts <- if (!is.null(fit$Q_pts)) as.integer(fit$Q_pts) else 9L
   }
 
-  endpoints <- c("Allograft failure", "Patient mortality")
-  if (p > 2) {
-    endpoints <- paste("Endpoint", 1:p)
-  }
+  gh_grid <- build_gh_grid(Q_pts)
+  n_k_vec <- vapply(Y, ncol, integer(1))
 
-  res_list <- vector("list", p)
-  thresh_list <- vector("list", p)
-  cens_list <- vector("list", p)
-  qq_rows <- list()
+  scores <- matrix(NA_real_, nrow = n_completions, ncol = K)
+  distances <- matrix(NA_real_, nrow = n_completions, ncol = K)
 
-  probs <- seq(0.005, 0.995, length.out = n_points)
-  ref_quantiles <- stats::qnorm(probs)
-
-  for (j in 1:p) {
-    sig_jj <- sqrt(Sigma[j, j])
-    b_j <- B[j, ]
-
-    a_vec <- numeric(0)
-    delta_vec <- integer(0)
-
-    for (k in 1:K) {
-      Y_k <- Y[[k]][j, ]
-      X_k <- X[[k]]
-      c_k <- cc[[k]][j, ]
-
-      mu_kj <- as.vector(b_j %*% X_k)
-      a_kj <- (Y_k - mu_kj) / sig_jj
-
-      a_vec <- c(a_vec, a_kj)
-      delta_vec <- c(delta_vec, c_k)
+  for (k in seq_len(K)) {
+    if (!is.null(fit$cluster_results) &&
+        !is.null(fit$cluster_results[[k]]$w_star) &&
+        !is.null(fit$cluster_results[[k]]$nodes)) {
+      post <- list(
+        weights = fit$cluster_results[[k]]$w_star,
+        nodes = fit$cluster_results[[k]]$nodes
+      )
+    } else {
+      res_k <- compute_cluster_moments(
+        k, Y, cc, X, n_k_vec, fit$B, fit$Sigma, fit$rho,
+        gh_grid$grid_2d, gh_grid$weights_2d, moments = FALSE
+      )
+      post <- list(weights = res_k$w_star, nodes = res_k$nodes)
     }
 
-    N_total <- length(a_vec)
-    res_mat <- matrix(0, nrow = N_total, ncol = n_draws)
-
-    # Observed events: deterministic standardized residual
-    obs_idx <- which(delta_vec == 0)
-    cens_idx <- which(delta_vec == 1)
-
-    for (draw in 1:n_draws) {
-      r_draw <- numeric(N_total)
-      r_draw[obs_idx] <- a_vec[obs_idx]
-
-      if (length(cens_idx) > 0) {
-        A_draw <- stats::runif(length(cens_idx))
-        surv_a <- stats::pnorm(a_vec[cens_idx], lower.tail = FALSE)
-        surv_a <- pmax(surv_a, 1e-15)
-        # Randomized draw from truncated standard normal above a
-        r_draw[cens_idx] <- stats::qnorm(A_draw * surv_a, lower.tail = FALSE)
-      }
-
-      res_mat[, draw] <- r_draw
-
-      emp_quantiles <- stats::quantile(r_draw, probs = probs, names = FALSE)
-
-      qq_rows[[length(qq_rows) + 1L]] <- data.frame(
-        endpoint = endpoints[j],
-        draw = draw,
-        probability = probs,
-        x = ref_quantiles,
-        y = emp_quantiles,
-        stringsAsFactors = FALSE
+    draw <- complete_cluster_grid(Y[[k]], cc[[k]], X[[k]],
+                                  fit, post, n_completions)
+    mu <- fit$B %*% X[[k]]
+    for (ell in seq_len(n_completions)) {
+      distances[ell, k] <- quadratic_distance(
+        draw$completed[, , ell] - mu, fit$Sigma, fit$rho
       )
     }
-
-    res_list[[j]] <- res_mat
-    thresh_list[[j]] <- a_vec
-    cens_list[[j]] <- delta_vec
+    scores[, k] <- distance_to_normal(distances[, k], p * n_k_vec[k])
   }
 
-  names(res_list) <- endpoints[1:p]
-  names(thresh_list) <- endpoints[1:p]
-  names(cens_list) <- endpoints[1:p]
-
-  qq_df <- do.call(rbind, qq_rows)
+  colnames(scores) <- sprintf("C%02d", seq_len(K))
+  colnames(distances) <- sprintf("C%02d", seq_len(K))
 
   structure(
     list(
-      residuals = res_list,
-      qq_data = qq_df,
-      standardized_thresholds = thresh_list,
-      censoring = cens_list,
-      endpoints = endpoints[1:p],
-      n_draws = n_draws,
-      n_points = n_points
+      scores = scores,
+      distances = distances,
+      primary_completion = 1L,
+      n_completions = n_completions,
+      Q_pts = Q_pts
     ),
     class = "mvlnc_residuals"
   )
 }
 
-#' Plot Marginal Randomized-Normal Residual Q-Q Diagnostics
+#' Plot Center-Level Mahalanobis Q-Q Diagnostics
 #'
-#' Generates publication-quality side-by-side Q-Q plots comparing randomized
-#' residuals to the standard normal reference distribution.
-#'
-#' @param x an object of class \code{"mvlnc_residuals"}
-#' @param ... additional arguments passed to plot methods
-#'
-#' @return A ggplot2 / patchwork object
-#' @export
+#' @param x object of class \code{"mvlnc_residuals"}
+#' @param ... additional arguments (unused)
+#' @return A ggplot object
 plot.mvlnc_residuals <- function(x, ...) {
-  if (!requireNamespace("ggplot2", quietly = TRUE) ||
-      !requireNamespace("patchwork", quietly = TRUE)) {
-    stop("Packages 'ggplot2' and 'patchwork' are required for plotting.")
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    stop("Package 'ggplot2' is required for plotting.")
   }
 
-  qq <- x$qq_data
-  endpoints <- unique(qq$endpoint)
+  scores <- x$scores
+  K <- ncol(scores)
+  M <- nrow(scores)
+  q_ref <- stats::qnorm((seq_len(K) - 0.5) / K)
 
-  pub_theme <- ggplot2::theme_bw(base_size = 11) +
-    ggplot2::theme(
-      plot.title = ggplot2::element_text(
-        face = "bold", size = 12, hjust = 0.5,
-        margin = ggplot2::margin(b = 6)
-      ),
-      axis.title = ggplot2::element_text(face = "bold", size = 10),
-      axis.text = ggplot2::element_text(color = "black", size = 9),
-      legend.position = "bottom",
-      panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major = ggplot2::element_line(
-        color = "grey92", linewidth = 0.4
+  curves <- do.call(rbind, lapply(seq_len(M), function(i) {
+    data.frame(x = q_ref, y = sort(scores[i, ]), completion = i)
+  }))
+  primary <- curves[curves$completion == x$primary_completion, ]
+  comp_label <- sprintf("%d completions", M)
+  labels <- c("First completion", comp_label, "Normal reference")
+  colors <- stats::setNames(c("#2b5c8f", "#2b5c8f", "#e69f00"), labels)
+  curve_alpha <- if (M >= 50L) 0.085 else min(0.35, 3.0 / M)
+
+  ggplot2::ggplot() +
+    ggplot2::geom_abline(
+      ggplot2::aes(intercept = 0, slope = 1, colour = labels[3]),
+      linewidth = 0.8, linetype = "dotdash"
+    ) +
+    ggplot2::geom_line(
+      data = curves,
+      ggplot2::aes(x = x, y = y, group = completion, colour = labels[2]),
+      alpha = curve_alpha, linewidth = 0.35
+    ) +
+    ggplot2::geom_point(
+      data = primary,
+      ggplot2::aes(x = x, y = y, colour = labels[1]),
+      size = 2.6
+    ) +
+    ggplot2::scale_colour_manual(values = colors, breaks = labels) +
+    ggplot2::guides(colour = ggplot2::guide_legend(
+      nrow = 1, byrow = TRUE,
+      override.aes = list(
+        alpha = c(1, 0.35, 1),
+        shape = c(16, NA, NA),
+        linetype = c("blank", "solid", "dotdash")
       )
+    )) +
+    ggplot2::labs(
+      x = "Standard normal quantile",
+      y = "Transformed center distance"
+    ) +
+    ggplot2::theme_bw(base_size = 12) +
+    ggplot2::theme(
+      panel.grid.major = ggplot2::element_line(
+        colour = "grey90", linewidth = 0.3
+      ),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.border = ggplot2::element_rect(colour = "black", fill = NA),
+      axis.title = ggplot2::element_text(size = 11, face = "bold"),
+      axis.text = ggplot2::element_text(size = 10, colour = "black"),
+      axis.ticks = ggplot2::element_line(colour = "black"),
+      legend.position = "bottom",
+      legend.title = ggplot2::element_blank(),
+      legend.text = ggplot2::element_text(size = 10),
+      legend.key.width = grid::unit(1.3, "lines"),
+      plot.margin = ggplot2::margin(8, 10, 5, 8)
     )
-
-  keys <- c("Randomized residual quantiles", "Standard normal reference")
-  limits <- range(c(qq$x, qq$y)) + c(-0.15, 0.15)
-  reference <- data.frame(x = limits, y = limits)
-
-  panels <- list()
-  labels <- c("(a) Allograft Failure", "(b) Patient Mortality")
-
-  for (i in seq_along(endpoints)) {
-    ep <- endpoints[i]
-    d <- qq[qq$endpoint == ep, ]
-    title_lab <- if (i <= length(labels)) labels[i] else ep
-
-    p <- ggplot2::ggplot(d, ggplot2::aes(x = x, y = y)) +
-      ggplot2::geom_line(
-        ggplot2::aes(
-          group = draw,
-          colour = "Randomized residual quantiles",
-          linetype = "Randomized residual quantiles"
-        ),
-        alpha = 0.25, linewidth = 0.55
-      ) +
-      ggplot2::geom_line(
-        data = reference,
-        ggplot2::aes(
-          x = x, y = y,
-          colour = "Standard normal reference",
-          linetype = "Standard normal reference"
-        ),
-        inherit.aes = FALSE, linewidth = 0.9
-      ) +
-      ggplot2::scale_colour_manual(
-        values = stats::setNames(c("#2b5c8f", "#e69f00"), keys),
-        breaks = keys
-      ) +
-      ggplot2::scale_linetype_manual(
-        values = stats::setNames(c("solid", "dotdash"), keys),
-        breaks = keys
-      ) +
-      ggplot2::coord_fixed(ratio = 1, xlim = limits, ylim = limits) +
-      ggplot2::labs(
-        title = title_lab,
-        x = "Standard normal quantile",
-        y = "Residual quantile"
-      ) +
-      pub_theme
-
-    panels[[i]] <- p
-  }
-
-  if (length(panels) == 2) {
-    fig <- (panels[[1]] | panels[[2]]) +
-      patchwork::plot_layout(guides = "collect") &
-      ggplot2::theme(legend.position = "bottom")
-  } else {
-    fig <- panels[[1]]
-  }
-
-  fig
 }

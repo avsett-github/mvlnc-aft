@@ -1,22 +1,20 @@
 # High-Performance Computing (HPC) Reproduction Suite
 
-This directory contains the original Slurm batch scripts used to run large-scale Monte Carlo parameter recovery simulations and cluster bootstrap standard error estimation on the University of Connecticut (UConn) HPC cluster.
+This directory provides Slurm batch scripts and standalone R entry points for running the full kidney transplant application, cluster bootstrap standard errors, parameter recovery simulations, and misspecification experiments.
 
-## Slurm Job Scripts
+## Scripts
 
-1. **`submit_region1_application.sh`**:
-   - Submits the full OPTN Region 1 New England Kidney Transplant Registry analysis ($K = 16$ centers, $N = 8{,}730$ recipients, $p = 2$ endpoints, $r = 24$ covariates).
-   - Utilizes $Q = 9$ (81 nodes per cluster) 2D Gauss-Hermite quadrature.
-   - Allocates 16 CPU cores via PSOCK dynamic load balancing (`parLapplyLB`).
+- **`submit_application.sh` / `run_application.R`**:
+  Fits the OPTN Region 1 cohort ($K = 16$, $N = 8{,}730$, $p = 2$, $r = 24$) using 2D Gauss-Hermite quadrature ($Q = 9$, 81 nodes), `max_iter = 200`, and `tol = 1e-4`.
+- **`submit_bootstrap_array.sh` / `run_bootstrap.R`**:
+  Executes $B = 100$ nonparametric cluster bootstrap resamples as a Slurm array (`--array=1-100`), warm-started from the converged full-sample MLE.
+- **`submit_simulation_array.sh` / `run_simulation.R`**:
+  Runs the 12-scenario parameter recovery design ($K \in \{15, 30, 60\}$, $p_c \in \{0\%, 15\%, 35\%, 60\%\}$, $R = 100$ replications per scenario).
+- **`submit_misspecification.sh` / `run_misspecification.R`**:
+  Runs the non-separable covariance misspecification study ($\delta \in \{0.0, 0.5, 1.0\}$, $K = 30$, $p_c = 35\%$, $R = 100$ replications).
 
-2. **`submit_bootstrap_array.sh`**:
-   - Executes $B = 100$ independent cluster bootstrap resamples as a Slurm array job (`--array=1-100`).
-   - Resamples whole transplant centers with replacement ($K = 16$).
-   - Calculates empirical $95\%$ percentile confidence intervals and bootstrap standard errors.
+## Core Allocation and Memory Notes
 
-## Memory Architecture: HPC Clusters vs. Local Workstations
-
-- **HPC Environment (`--mem=64G` to `120G`)**:
-  - The large memory ceilings in the Slurm batch scripts account for high-concurrency parallel environments where 16 independent worker processes (`PSOCK`) are spawned simultaneously, each duplicating package namespaces (`Matrix`, `MomTrunc`, `fastGHQuad`, `mvtnorm`) and full cluster response vectors, alongside memory headroom for Slurm array scheduler stability.
-- **Local Personal Workstations (`< 500 MB`)**:
-  - For single model fits or sequential testing via `demo.R` or `fit_mvlnc(..., n_cores = 1)`, total memory consumption is under $400$ MB and runtime is typically under 60 seconds.
+- By default, all R drivers detect `SLURM_CPUS_PER_TASK` on cluster nodes or fall back to `max(1, detectCores(logical = FALSE) - 1)` locally; adjust core counts as needed for your hardware.
+- Multi-core PSOCK workers duplicate loaded package namespaces (`Matrix`, `fastGHQuad`, `MomTrunc`, `mvtnorm`), which is reflected in the Slurm `--mem` reservations.
+- Single-core sequential runs (`demo.R`) use under 200 MB of RAM on a personal workstation.

@@ -1,31 +1,16 @@
-# ==============================================================================
-# Model Fitting for Clustered Matrix-Variate Log-Normal Censored (MVLNC) Models
-# Author: Aditya V. Sett
-# Description: Exact ECM estimation with 2D Gauss-Hermite quadrature,
-#              closed-form regression and covariance updates, and 1D profile
-#              optimization for the intra-cluster correlation parameter rho.
-# ==============================================================================
+# Core estimation routines for clustered MVLNC regression models.
 
-#' Numerically stable univariate Gaussian density
-#' @param x numeric vector
-#' @return numeric vector
+# Safeguarded univariate normal density
 dnorm_safe <- function(x) {
   pmax(stats::dnorm(x), 1e-300)
 }
 
-#' Numerically stable univariate Gaussian CDF
-#' @param x numeric vector
-#' @return numeric vector
+# Safeguarded univariate normal CDF
 pnorm_safe <- function(x) {
   pmin(pmax(stats::pnorm(x), 1e-300), 1 - 1e-16)
 }
 
-#' Truncated normal first and second moments for single-endpoint conditioning
-#' @param mu mean parameter
-#' @param sig2 variance parameter
-#' @param lower lower truncation bound
-#' @param upper upper truncation bound
-#' @return numeric vector of length 2: c(mean, variance)
+# First and second moments of univariate normal truncated to [lower, upper]
 trunc_mom_1d <- function(mu, sig2, lower, upper) {
   sig <- sqrt(pmax(sig2, 1e-10))
   a <- (lower - mu) / sig
@@ -47,156 +32,176 @@ trunc_mom_1d <- function(mu, sig2, lower, upper) {
   c(e1, max(v1, 1e-8))
 }
 
-#' Log-density of bivariate normal distribution
-#' @param x 2-dimensional vector
-#' @param mu 2-dimensional mean vector
-#' @param Sigma 2x2 covariance matrix
-#' @return scalar log density
+# Bivariate normal log-density
 log_biv_norm <- function(x, mu, Sigma) {
   diff <- x - mu
   det_s <- Sigma[1, 1] * Sigma[2, 2] - Sigma[1, 2]^2
   if (det_s <= 1e-12) return(-1e10)
-  inv_s <- matrix(c(Sigma[2, 2], -Sigma[1, 2],
-                    -Sigma[1, 2], Sigma[1, 1]), 2, 2) / det_s
+  inv_s <- matrix(
+    c(Sigma[2, 2], -Sigma[1, 2], -Sigma[1, 2], Sigma[1, 1]),
+    nrow = 2, ncol = 2
+  ) / det_s
   quad <- sum(diff * (inv_s %*% diff))
   -log(2 * pi) - 0.5 * log(det_s) - 0.5 * quad
 }
 
-#' Cluster evaluation step for MVLNC model
-#' @param k cluster index
-#' @param Y_list list of response matrices
-#' @param cc_list list of censoring indicators
-#' @param X_list list of design matrices
-#' @param n_k_vec vector of cluster sizes
-#' @param B_curr current regression coefficient matrix
-#' @param Sigma_curr current residual covariance matrix
-#' @param rho_curr current intra-cluster correlation scalar
-#' @param grid_2d 2D quadrature grid nodes
-#' @param weights_2d 2D quadrature weights
-#' @return list of cluster moments and marginal log-likelihood
+# Default worker count: physical cores minus one (adjust as needed)
+default_n_cores <- function() {
+  n_phys <- suppressWarnings(parallel::detectCores(logical = FALSE))
+  if (is.na(n_phys) || n_phys < 2L) return(1L)
+  as.integer(n_phys - 1L)
+}
+
+# Construct 2D Gauss-Hermite quadrature nodes and normalized weights
+build_gh_grid <- function(Q_pts) {
+  gh <- fastGHQuad::gaussHermiteData(Q_pts)
+  w1 <- gh$w / sqrt(pi)
+  list(
+    grid_2d = as.matrix(expand.grid(gh$x, gh$x)),
+    weights_2d = as.vector(outer(w1, w1))
+  )
+}
+
+# Cluster-level E-step moments and marginal log-likelihood via 2D quadrature
 compute_cluster_moments <- function(k, Y_list, cc_list, X_list, n_k_vec,
                                     B_curr, Sigma_curr, rho_curr,
-                                    grid_2d, weights_2d) {
-  p <- 2
-  Y_k   <- Y_list[[k]]
-  X_k   <- X_list[[k]]
-  cc_k  <- cc_list[[k]]
-  n_k   <- n_k_vec[k]
+                                    grid_2d, weights_2d,
+                                    moments = TRUE) {
+  p <- 2L
+  Y_k <- Y_list[[k]]
+  X_k <- X_list[[k]]
+  cc_k <- cc_list[[k]]
+  n_k <- n_k_vec[k]
   dim_k <- p * n_k
   M_nodes <- nrow(grid_2d)
 
   mean_k_base <- B_curr %*% X_k
   rho_safe <- max(min(rho_curr, 0.999), 1e-5)
 
-  # Prior distribution of center frailty: u ~ N(0, rho * Sigma)
+  # Center random effect transformation: u = L_u %*% z, z ~ N(0, I/2)
   Sigma_u <- rho_safe * Sigma_curr
   eig_u <- eigen(Sigma_u, symmetric = TRUE)
   eig_u$values <- pmax(eig_u$values, 1e-8)
   L_u <- eig_u$vectors %*% diag(sqrt(2 * eig_u$values), 2, 2) %*%
     t(eig_u$vectors)
 
-  # Conditional error covariance: (1 - rho) * Sigma
+  # Subject-level error covariance conditional on center effect
   Sigma_e <- (1 - rho_safe) * Sigma_curr
   sig1_sq <- Sigma_e[1, 1]
   sig2_sq <- Sigma_e[2, 2]
-  sig12   <- Sigma_e[1, 2]
-  r12     <- sig12 / sqrt(sig1_sq * sig2_sq)
+  sig12 <- Sigma_e[1, 2]
+  r12 <- sig12 / sqrt(sig1_sq * sig2_sq)
   cond_var1 <- sig1_sq * (1 - r12^2)
   cond_var2 <- sig2_sq * (1 - r12^2)
-  cond_sd1  <- sqrt(cond_var1)
-  cond_sd2  <- sqrt(cond_var2)
+  cond_sd1 <- sqrt(cond_var1)
+  cond_sd2 <- sqrt(cond_var2)
 
-  log_L_k   <- numeric(M_nodes)
-  node_e_km <- vector("list", M_nodes)
-  node_V_k  <- vector("list", M_nodes)
+  log_L_k <- numeric(M_nodes)
+  if (moments) {
+    node_e_km <- vector("list", M_nodes)
+    node_V_k <- vector("list", M_nodes)
+  }
 
-  for (m in 1:M_nodes) {
+  for (m in seq_len(M_nodes)) {
     u_m <- as.vector(L_u %*% grid_2d[m, ])
     log_lik_m <- 0
-    e_km <- numeric(dim_k)
-    V_km_diag <- matrix(0, nrow = dim_k, ncol = dim_k)
+    if (moments) {
+      e_km <- numeric(dim_k)
+      V_km_diag <- matrix(0, nrow = dim_k, ncol = dim_k)
+    }
 
-    for (s in 1:n_k) {
-      mu_s  <- mean_k_base[, s] + u_m
-      c_s   <- cc_k[, s]
-      v_s   <- Y_k[, s]
-      idx_s <- c(2 * s - 1, 2 * s)
+    for (s in seq_len(n_k)) {
+      mu_s <- mean_k_base[, s] + u_m
+      c_s <- cc_k[, s]
+      v_s <- Y_k[, s]
+      idx_s <- c(2L * s - 1L, 2L * s)
 
       if (c_s[1] == 0 && c_s[2] == 0) {
-        # Both observed
-        e_s <- v_s
-        V_s <- matrix(0, 2, 2)
         log_lik_m <- log_lik_m + log_biv_norm(v_s, mu_s, Sigma_e)
+        if (moments) {
+          e_s <- v_s
+          V_s <- matrix(0, 2, 2)
+        }
       } else if (c_s[1] == 1 && c_s[2] == 0) {
-        # Endpoint 1 censored, Endpoint 2 observed
         cond_mu1 <- mu_s[1] + (sig12 / sig2_sq) * (v_s[2] - mu_s[2])
-        m1 <- trunc_mom_1d(cond_mu1, cond_var1, v_s[1], Inf)
-        e_s <- c(m1[1], v_s[2])
-        V_s <- matrix(c(m1[2], 0, 0, 0), 2, 2)
         log_lik_m <- log_lik_m +
           stats::dnorm(v_s[2], mu_s[2], sqrt(sig2_sq), log = TRUE) +
           stats::pnorm((v_s[1] - cond_mu1) / cond_sd1,
                        lower.tail = FALSE, log.p = TRUE)
+        if (moments) {
+          m1 <- trunc_mom_1d(cond_mu1, cond_var1, v_s[1], Inf)
+          e_s <- c(m1[1], v_s[2])
+          V_s <- matrix(c(m1[2], 0, 0, 0), 2, 2)
+        }
       } else if (c_s[1] == 0 && c_s[2] == 1) {
-        # Endpoint 1 observed, Endpoint 2 censored
         cond_mu2 <- mu_s[2] + (sig12 / sig1_sq) * (v_s[1] - mu_s[1])
-        m2 <- trunc_mom_1d(cond_mu2, cond_var2, v_s[2], Inf)
-        e_s <- c(v_s[1], m2[1])
-        V_s <- matrix(c(0, 0, 0, m2[2]), 2, 2)
         log_lik_m <- log_lik_m +
           stats::dnorm(v_s[1], mu_s[1], sqrt(sig1_sq), log = TRUE) +
           stats::pnorm((v_s[2] - cond_mu2) / cond_sd2,
                        lower.tail = FALSE, log.p = TRUE)
+        if (moments) {
+          m2 <- trunc_mom_1d(cond_mu2, cond_var2, v_s[2], Inf)
+          e_s <- c(v_s[1], m2[1])
+          V_s <- matrix(c(0, 0, 0, m2[2]), 2, 2)
+        }
       } else {
-        # Both censored: exact 2D MomTrunc moments
-        res2d <- MomTrunc::meanvarTMD(lower = v_s, upper = c(Inf, Inf),
-                                      mu = mu_s, Sigma = Sigma_e,
-                                      dist = "normal")
-        e_s <- as.vector(res2d$mean)
-        V_s <- res2d$varcov
-        tail_p <- as.numeric(mvtnorm::pmvnorm(lower = v_s,
-                                              upper = c(Inf, Inf),
-                                              mean = mu_s,
-                                              sigma = Sigma_e)[1])
+        tail_p <- as.numeric(mvtnorm::pmvnorm(
+          lower = v_s, upper = c(Inf, Inf),
+          mean = mu_s, sigma = Sigma_e
+        )[1])
         log_lik_m <- log_lik_m + log(max(tail_p, 1e-300))
+        if (moments) {
+          res2d <- MomTrunc::meanvarTMD(
+            lower = v_s, upper = c(Inf, Inf),
+            mu = mu_s, Sigma = Sigma_e, dist = "normal"
+          )
+          e_s <- as.vector(res2d$mean)
+          V_s <- res2d$varcov
+        }
       }
 
-      e_km[idx_s] <- e_s
-      if (sum(c_s) > 0) {
-        V_km_diag[idx_s, idx_s] <- V_s
+      if (moments) {
+        e_km[idx_s] <- e_s
+        if (sum(c_s) > 0) V_km_diag[idx_s, idx_s] <- V_s
       }
     }
 
-    log_L_k[m]     <- log_lik_m
-    node_e_km[[m]] <- e_km
-    node_V_k[[m]]  <- V_km_diag
+    log_L_k[m] <- log_lik_m
+    if (moments) {
+      node_e_km[[m]] <- e_km
+      node_V_k[[m]] <- V_km_diag
+    }
   }
 
   alpha_k <- log(weights_2d) + log_L_k
   max_alpha <- max(alpha_k)
-  sum_exp_alpha <- sum(exp(alpha_k - max_alpha))
-  loglik_k <- max_alpha + log(sum_exp_alpha)
-  w_star_k <- exp(alpha_k - max_alpha) / sum_exp_alpha
+  sum_exp <- sum(exp(alpha_k - max_alpha))
+  loglik_k <- max_alpha + log(sum_exp)
+  w_star_k <- exp(alpha_k - max_alpha) / sum_exp
+  nodes_u <- t(L_u %*% t(grid_2d))
 
-  Omega_exact <- matrix(0, nrow = dim_k, ncol = dim_k)
-  y_hat_exact <- numeric(dim_k)
+  if (!moments) {
+    return(list(w_star = w_star_k, nodes = nodes_u, loglik_k = loglik_k))
+  }
 
-  for (m in 1:M_nodes) {
+  Omega_k <- matrix(0, nrow = dim_k, ncol = dim_k)
+  y_hat_k <- numeric(dim_k)
+  for (m in seq_len(M_nodes)) {
     w_m <- w_star_k[m]
     if (w_m > 1e-15) {
-      Omega_exact <- Omega_exact +
+      Omega_k <- Omega_k +
         w_m * (node_V_k[[m]] + outer(node_e_km[[m]], node_e_km[[m]]))
-      y_hat_exact <- y_hat_exact + w_m * node_e_km[[m]]
+      y_hat_k <- y_hat_k + w_m * node_e_km[[m]]
     }
   }
 
-  T_mat_exact <- matrix(y_hat_exact, nrow = p, ncol = n_k)
+  T_mat_k <- matrix(y_hat_k, nrow = p, ncol = n_k)
   mu_k_vec <- as.vector(mean_k_base)
-  Delta_exact <- Omega_exact - outer(y_hat_exact, mu_k_vec) -
-    outer(mu_k_vec, y_hat_exact) + outer(mu_k_vec, mu_k_vec)
-  Delta_exact <- 0.5 * (Delta_exact + t(Delta_exact))
+  Delta_k <- Omega_k - outer(y_hat_k, mu_k_vec) -
+    outer(mu_k_vec, y_hat_k) + outer(mu_k_vec, mu_k_vec)
+  Delta_k <- 0.5 * (Delta_k + t(Delta_k))
 
-  eig_D <- eigen(Delta_exact, symmetric = TRUE)
+  eig_D <- eigen(Delta_k, symmetric = TRUE)
   eig_D$values <- pmax(eig_D$values, 1e-6)
   Delta_pd <- eig_D$vectors %*% diag(eig_D$values) %*% t(eig_D$vectors)
 
@@ -204,7 +209,7 @@ compute_cluster_moments <- function(k, Y_list, cc_list, X_list, n_k_vec,
   W1_k <- matrix(0, p, p)
   W2_k <- matrix(0, p, p)
 
-  for (j in 1:dim_k) {
+  for (j in seq_len(dim_k)) {
     A_kj <- matrix(L_k[, j], nrow = p, ncol = n_k)
     W1_k <- W1_k + A_kj %*% t(A_kj)
     r_sums <- rowSums(A_kj)
@@ -213,58 +218,48 @@ compute_cluster_moments <- function(k, Y_list, cc_list, X_list, n_k_vec,
 
   a_k <- 1 / (1 - rho_safe)
   b_k <- -rho_safe / ((1 - rho_safe) * (1 + (n_k - 1) * rho_safe))
-  V_sum_k_curr <- a_k * W1_k + b_k * W2_k
+  V_sum_k <- a_k * W1_k + b_k * W2_k
 
   list(
-    T_mat = T_mat_exact,
+    T_mat = T_mat_k,
     W1_k = W1_k,
     W2_k = W2_k,
-    V_sum_k = V_sum_k_curr,
+    V_sum_k = V_sum_k,
     loglik_k = loglik_k,
-    w_star = w_star_k
+    w_star = w_star_k,
+    nodes = nodes_u
   )
 }
 
 #' Fit Clustered Matrix-Variate Log-Normal Censored Model
 #'
-#' Estimates the parameters (B, Sigma, rho) of a clustered matrix-variate
-#' log-normal model under right censoring using the Exact ECM algorithm.
+#' Estimates (B, Sigma, rho) for clustered survival matrices with right
+#' censoring using an ECM algorithm with 2D Gauss-Hermite quadrature.
 #'
-#' @param Y list of length K with p x n_k observed log-survival response
-#'   matrices
-#' @param cc list of length K with p x n_k censoring indicator matrices
-#'   (1 = censored, 0 = observed)
-#' @param X list of length K with r x n_k covariate design matrices
-#' @param Q_pts integer, number of Gauss-Hermite quadrature points per dimension
-#'   (default: 5)
-#' @param max_iter integer, maximum number of ECM iterations (default: 100)
-#' @param tol numeric, Chebyshev convergence tolerance (default: 1e-4)
-#' @param n_cores integer, number of CPU cores for parallel evaluation
-#'   (default: 1)
-#' @param verbose logical, print progress during model fitting (default: TRUE)
-#'
-#' @return An object of class \code{"mvlnc"} containing:
-#'   \item{B}{Estimated p x r regression coefficient matrix}
-#'   \item{Sigma}{Estimated p x p residual covariance matrix}
-#'   \item{rho}{Estimated intra-cluster correlation scalar}
-#'   \item{loglik}{Final observed-data marginal log-likelihood}
-#'   \item{iterations}{Total iterations until convergence}
-#'   \item{converged}{Logical indicating whether convergence criterion was met}
-#'   \item{history}{Data frame of convergence metrics across iterations}
-#'   \item{call}{The matched call}
-#' @export
+#' @param Y list of K response matrices (p x n_k) on the log-survival scale
+#' @param cc list of K censoring indicator matrices (1 = censored, 0 = observed)
+#' @param X list of K covariate design matrices (r x n_k)
+#' @param Q_pts integer quadrature points per axis (default: 9)
+#' @param max_iter integer maximum ECM iterations (default: 200)
+#' @param tol numeric stopping tolerance on Chebyshev parameter change
+#'   (default: 1e-4)
+#' @param n_cores integer worker cores (default: physical cores minus 1;
+#'   adjust as needed)
+#' @param init optional list(B, Sigma, rho) for warm starts
+#' @param verbose logical print iteration progress (default: TRUE)
+#' @return An object of class \code{"mvlnc"}
 fit_mvlnc <- function(Y, cc, X,
-                      Q_pts = 5,
-                      max_iter = 100,
+                      Q_pts = 9,
+                      max_iter = 200,
                       tol = 1e-4,
-                      n_cores = 1,
+                      n_cores = default_n_cores(),
+                      init = NULL,
                       verbose = TRUE) {
   call <- match.call()
 
-  # Input validation
   K <- length(Y)
   if (length(cc) != K || length(X) != K) {
-    stop("Y, cc, and X must have identical lengths (number of clusters K).")
+    stop("Y, cc, and X must have identical lengths (K).")
   }
   p <- nrow(Y[[1]])
   r <- nrow(X[[1]])
@@ -278,38 +273,42 @@ fit_mvlnc <- function(Y, cc, X,
     stop("Current implementation supports p = 2 endpoints.")
   }
 
-  # Configure 2D Gauss-Hermite Quadrature Grid
-  gh <- fastGHQuad::gaussHermiteData(Q_pts)
-  grid_1d <- gh$x
-  weights_1d <- gh$w / sqrt(pi)
-  grid_2d <- as.matrix(expand.grid(grid_1d, grid_1d))
-  weights_2d <- as.vector(outer(weights_1d, weights_1d))
+  gh_grid <- build_gh_grid(Q_pts)
+  grid_2d <- gh_grid$grid_2d
+  weights_2d <- gh_grid$weights_2d
 
-  # Initialization via mean-imputed OLS
-  all_obs <- unlist(lapply(1:K, function(k) Y[[k]][cc[[k]] == 0]))
-  global_mean <- mean(all_obs)
-  sum_num_init <- matrix(0, p, r)
-  sum_den_init <- matrix(0, r, r)
+  if (!is.null(init)) {
+    B_curr <- init$B
+    Sigma_curr <- init$Sigma
+    rho_curr <- init$rho
+  } else {
+    all_obs <- unlist(lapply(seq_len(K), function(k) Y[[k]][cc[[k]] == 0]))
+    global_mean <- mean(all_obs)
+    sum_num_init <- matrix(0, p, r)
+    sum_den_init <- matrix(0, r, r)
 
-  for (k in 1:K) {
-    d2 <- Y[[k]]
-    c2 <- cc[[k]]
-    obs_k <- d2[c2 == 0]
-    d2[c2 == 1] <- if (length(obs_k) > 0) mean(obs_k) else global_mean
-    sum_num_init <- sum_num_init + d2 %*% t(X[[k]])
-    sum_den_init <- sum_den_init + X[[k]] %*% t(X[[k]])
+    for (k in seq_len(K)) {
+      d2 <- Y[[k]]
+      c2 <- cc[[k]]
+      obs_k <- d2[c2 == 0]
+      d2[c2 == 1] <- if (length(obs_k) > 0) mean(obs_k) else global_mean
+      sum_num_init <- sum_num_init + d2 %*% t(X[[k]])
+      sum_den_init <- sum_den_init + X[[k]] %*% t(X[[k]])
+    }
+
+    B_curr <- sum_num_init %*% solve(sum_den_init + diag(1e-6, r))
+    Sigma_curr <- diag(1, p)
+    rho_curr <- 0.05
   }
 
-  B_curr <- sum_num_init %*% solve(sum_den_init + diag(1e-6, r))
-  Sigma_curr <- diag(1, p)
-  rho_curr <- 0.05
+  # Adjust core count as needed
+  n_workers <- max(1L, min(as.integer(n_cores), K))
+  if (is.na(n_workers)) n_workers <- 1L
+  use_parallel <- n_workers > 1L
 
-  # Parallel cluster setup if requested
-  use_parallel <- (n_cores > 1) &&
-    (.Platform$OS.type != "windows" || n_cores > 1)
   cl <- NULL
   if (use_parallel) {
-    cl <- parallel::makeCluster(min(n_cores, K))
+    cl <- parallel::makeCluster(n_workers)
     on.exit(parallel::stopCluster(cl), add = TRUE)
     parallel::clusterEvalQ(cl, {
       library(Matrix)
@@ -325,36 +324,36 @@ fit_mvlnc <- function(Y, cc, X,
   }
 
   if (verbose) {
-    cat("==================================================================\n")
-    cat("Fitting Clustered MVLNC Model via Exact ECM\n")
+    cat("------------------------------------------------------------------\n")
+    cat("Fitting Clustered MVLNC Model via ECM\n")
     cat(sprintf("Clusters: K = %d | Total N = %d | Endpoints: p = %d\n",
                 K, N_total, p))
-    cat(sprintf("Quadrature Grid: Q = %d (%d nodes per cluster)\n",
+    cat(sprintf("Quadrature: Q = %d (%d nodes per cluster)\n",
                 Q_pts, Q_pts^2))
-    cat(sprintf("Parallel Workers: %d\n", if (use_parallel) n_cores else 1))
-    cat("==================================================================\n")
+    cat(sprintf("Parallel Workers: %d\n", n_workers))
+    cat("------------------------------------------------------------------\n")
   }
 
-  history_list <- list()
-  prev_loglik <- -Inf
+  history_list <- vector("list", max_iter)
   converged <- FALSE
+  final_iter <- 0L
 
-  for (iter in 1:max_iter) {
+  for (iter in seq_len(max_iter)) {
     iter_start <- Sys.time()
+    final_iter <- iter
 
-    # E-Step: Evaluate cluster expectations
     if (use_parallel) {
       parallel::clusterExport(
         cl, varlist = c("B_curr", "Sigma_curr", "rho_curr"),
         envir = environment()
       )
-      cluster_results <- parallel::parLapplyLB(cl, 1:K, function(k) {
+      cluster_results <- parallel::parLapplyLB(cl, seq_len(K), function(k) {
         compute_cluster_moments(k, Y, cc, X, n_k_vec,
                                 B_curr, Sigma_curr, rho_curr,
                                 grid_2d, weights_2d)
       })
     } else {
-      cluster_results <- lapply(1:K, function(k) {
+      cluster_results <- lapply(seq_len(K), function(k) {
         compute_cluster_moments(k, Y, cc, X, n_k_vec,
                                 B_curr, Sigma_curr, rho_curr,
                                 grid_2d, weights_2d)
@@ -364,13 +363,11 @@ fit_mvlnc <- function(Y, cc, X,
     total_loglik <- sum(vapply(
       cluster_results, function(x) x$loglik_k, numeric(1)
     ))
-    diff_loglik <- if (iter > 1) total_loglik - prev_loglik else NA
-    prev_loglik <- total_loglik
 
-    # CM-Step 1: Update Regression Coefficients B
+    # CM-step 1: Regression coefficients B
     num_B <- matrix(0, p, r)
     den_B <- matrix(0, r, r)
-    for (k in 1:K) {
+    for (k in seq_len(K)) {
       T_k <- cluster_results[[k]]$T_mat
       X_k <- X[[k]]
       n_k <- n_k_vec[k]
@@ -383,9 +380,9 @@ fit_mvlnc <- function(Y, cc, X,
     }
     B_next <- num_B %*% solve(den_B + diag(1e-6, r))
 
-    # CM-Step 2: Update Covariance Matrix Sigma
+    # CM-step 2: Cross-endpoint covariance Sigma
     V_sum_total <- matrix(0, p, p)
-    for (k in 1:K) {
+    for (k in seq_len(K)) {
       V_sum_total <- V_sum_total + cluster_results[[k]]$V_sum_k
     }
     Sigma_next <- V_sum_total / N_total
@@ -394,12 +391,12 @@ fit_mvlnc <- function(Y, cc, X,
     eig_S$values <- pmax(eig_S$values, 1e-6)
     Sigma_next <- eig_S$vectors %*% diag(eig_S$values) %*% t(eig_S$vectors)
 
-    # CM-Step 3: Update Intra-Cluster Correlation rho via 1D Profile Search
+    # CM-step 3: Intra-cluster correlation rho via 1D profile search
     inv_Sigma_next <- solve(Sigma_next)
     profile_q_rho <- function(rho_val) {
       if (rho_val <= min_rho_bound || rho_val >= max_rho_bound) return(-Inf)
       q_val <- 0
-      for (k in 1:K) {
+      for (k in seq_len(K)) {
         n_k <- n_k_vec[k]
         W1_k <- cluster_results[[k]]$W1_k
         W2_k <- cluster_results[[k]]$W2_k
@@ -419,7 +416,6 @@ fit_mvlnc <- function(Y, cc, X,
                                maximum = TRUE, tol = 1e-6)
     rho_next <- opt_rho$maximum
 
-    # Convergence check (Chebyshev norm)
     diff_B <- max(abs(B_next - B_curr))
     diff_Sigma <- max(abs(Sigma_next - Sigma_curr))
     diff_rho <- abs(rho_next - rho_curr)
@@ -450,12 +446,12 @@ fit_mvlnc <- function(Y, cc, X,
 
     if (max_diff < tol) {
       converged <- TRUE
-      if (verbose) cat(sprintf("Converged in %d iterations!\n", iter))
+      if (verbose) cat(sprintf("Converged in %d iterations.\n", iter))
       break
     }
   }
 
-  history_df <- do.call(rbind, history_list)
+  history_df <- do.call(rbind, history_list[seq_len(final_iter)])
 
   structure(
     list(
@@ -463,11 +459,12 @@ fit_mvlnc <- function(Y, cc, X,
       Sigma = Sigma_curr,
       rho = rho_curr,
       loglik = total_loglik,
-      iterations = iter,
+      iterations = final_iter,
       converged = converged,
       history = history_df,
       cluster_results = cluster_results,
       Q_pts = Q_pts,
+      method = "MVLNC-ECM",
       call = call
     ),
     class = "mvlnc"

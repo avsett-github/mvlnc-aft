@@ -1,0 +1,70 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.45in]{geometry}
+\usepackage{amsmath,amssymb,array,multirow,graphicx,caption}
+\pagestyle{empty}
+\begin{document}
+\setcounter{table}{1}
+\begin{table}[htbp]
+\centering
+\caption{Maximum likelihood estimates and 95\% cluster bootstrap percentile confidence intervals for regression coefficients and covariance components in the New England kidney transplant registry ($N = 8{,}730$, $K = 16$ centers, $B = 100$ bootstrap replicates).}
+\label{tab:reg1_bootstrap}
+\fontsize{7.8}{8.4}\selectfont
+\renewcommand{\arraystretch}{0.82}
+\setlength{\extrarowheight}{1.8pt}
+\setlength{\tabcolsep}{4.9pt}
+\newcommand{\tc}[2]{\shortstack{\rule{0pt}{0.94em}#1\\[-0.9pt]{\scriptsize #2}}}%
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|llcccc|}
+\hline
+ & & \multicolumn{2}{c}{\rule{0pt}{1.05em}\textbf{Endpoint 1: Allograft Failure}} & \multicolumn{2}{c|}{\textbf{Endpoint 2: Patient Mortality}} \\
+\cline{3-6}
+Category & Predictor & \shortstack{\rule{0pt}{0.96em}MLE\\\,[95\% CI]} & \shortstack{\rule{0pt}{0.96em}TR\\\,[95\% CI]} & \shortstack{\rule{0pt}{0.96em}MLE\\\,[95\% CI]} & \shortstack{\rule{0pt}{0.96em}TR\\\,[95\% CI]} \\[1.5pt]
+\hline
+\textbf{Baseline} & Intercept & \tc{\textbf{8.826}}{[8.595, 9.142]} & \tc{\textbf{6808.5}}{[5406.1, 9343.9]} & \tc{\textbf{9.046}}{[8.934, 9.268]} & \tc{\textbf{8487.0}}{[7583.0, 10595.4]} \\[1.5pt]
+\hline
+\multirow{8}{*}{\shortstack[l]{\textbf{Recipient}\\\textbf{Baseline}}}
+ & Recipient Age (Std) & \tc{\textbf{$-$0.117}}{[$-$0.194, $-$0.065]} & \tc{\textbf{0.889}}{[0.824, 0.937]} & \tc{\textbf{$-$0.448}}{[$-$0.512, $-$0.402]} & \tc{\textbf{0.639}}{[0.599, 0.669]} \\
+ & Recipient Male & \tc{0.092}{[$-$0.013, 0.171]} & \tc{1.097}{[0.987, 1.187]} & \tc{\textbf{$-$0.099}}{[$-$0.193, $-$0.008]} & \tc{\textbf{0.906}}{[0.825, 0.992]} \\
+ & African American & \tc{0.043}{[$-$0.073, 0.219]} & \tc{1.044}{[0.930, 1.244]} & \tc{\textbf{0.168}}{[0.080, 0.321]} & \tc{\textbf{1.184}}{[1.083, 1.379]} \\
+ & Blood Type B & \tc{0.023}{[$-$0.126, 0.146]} & \tc{1.023}{[0.882, 1.158]} & \tc{0.059}{[$-$0.048, 0.145]} & \tc{1.061}{[0.953, 1.156]} \\
+ & Blood Type AB & \tc{$-$0.029}{[$-$0.368, 0.332]} & \tc{0.972}{[0.692, 1.394]} & \tc{0.064}{[$-$0.164, 0.299]} & \tc{1.067}{[0.849, 1.348]} \\
+ & Blood Type O & \tc{0.063}{[$-$0.062, 0.151]} & \tc{1.065}{[0.939, 1.163]} & \tc{0.072}{[$-$0.024, 0.137]} & \tc{1.074}{[0.976, 1.147]} \\
+ & BMI: 30 to $<40$ & \tc{\textbf{0.097}}{[0.014, 0.150]} & \tc{\textbf{1.102}}{[1.014, 1.162]} & \tc{0.012}{[$-$0.077, 0.053]} & \tc{1.012}{[0.926, 1.054]} \\
+ & BMI: $\ge 40$ & \tc{\textbf{$-$0.386}}{[$-$0.731, $-$0.082]} & \tc{\textbf{0.680}}{[0.481, 0.921]} & \tc{\textbf{$-$0.505}}{[$-$0.946, $-$0.257]} & \tc{\textbf{0.604}}{[0.388, 0.774]} \\
+\hline
+\multirow{7}{*}{\shortstack[l]{\textbf{Recipient}\\\textbf{Clinical}}}
+ & Dialysis at Transplant & \tc{\textbf{$-$0.354}}{[$-$0.630, $-$0.155]} & \tc{\textbf{0.702}}{[0.533, 0.856]} & \tc{\textbf{$-$0.242}}{[$-$0.427, $-$0.096]} & \tc{\textbf{0.785}}{[0.653, 0.908]} \\
+ & Delayed Graft Function & \tc{\textbf{$-$0.746}}{[$-$0.865, $-$0.597]} & \tc{\textbf{0.474}}{[0.421, 0.550]} & \tc{\textbf{$-$0.473}}{[$-$0.544, $-$0.381]} & \tc{\textbf{0.623}}{[0.580, 0.683]} \\
+ & Periph.\ Vasc.\ Disease & \tc{\textbf{$-$0.289}}{[$-$0.504, $-$0.050]} & \tc{\textbf{0.749}}{[0.604, 0.951]} & \tc{\textbf{$-$0.411}}{[$-$0.591, $-$0.149]} & \tc{\textbf{0.663}}{[0.554, 0.861]} \\
+ & Recipient Hep C Positive & \tc{$-$0.032}{[$-$0.212, 0.059]} & \tc{0.968}{[0.809, 1.061]} & \tc{$-$0.055}{[$-$0.172, 0.047]} & \tc{0.946}{[0.842, 1.048]} \\
+ & Previous Transplants & \tc{\textbf{$-$0.199}}{[$-$0.392, $-$0.045]} & \tc{\textbf{0.819}}{[0.676, 0.956]} & \tc{\textbf{$-$0.184}}{[$-$0.302, $-$0.048]} & \tc{\textbf{0.832}}{[0.739, 0.953]} \\
+ & Discharge Creatinine (Std) & \tc{\textbf{$-$0.208}}{[$-$0.293, $-$0.149]} & \tc{\textbf{0.812}}{[0.746, 0.861]} & \tc{0.009}{[$-$0.035, 0.033]} & \tc{1.009}{[0.965, 1.033]} \\
+ & PRA Final (Std) & \tc{$-$0.006}{[$-$0.074, 0.064]} & \tc{0.994}{[0.929, 1.066]} & \tc{$-$0.007}{[$-$0.069, 0.060]} & \tc{0.993}{[0.933, 1.062]} \\
+\hline
+\multirow{5}{*}{\shortstack[l]{\textbf{Donor}\\\textbf{Factors}}}
+ & KDRI (Std) & \tc{\textbf{$-$0.237}}{[$-$0.305, $-$0.192]} & \tc{\textbf{0.789}}{[0.737, 0.826]} & \tc{\textbf{$-$0.149}}{[$-$0.199, $-$0.110]} & \tc{\textbf{0.861}}{[0.819, 0.896]} \\
+ & Donor Male & \tc{\textbf{0.170}}{[0.060, 0.324]} & \tc{\textbf{1.185}}{[1.061, 1.383]} & \tc{0.071}{[$-$0.037, 0.163]} & \tc{1.073}{[0.964, 1.176]} \\
+ & HCV: $\text{D}^-\text{R}^+$ & \tc{\textbf{$-$0.319}}{[$-$0.474, $-$0.029]} & \tc{\textbf{0.727}}{[0.622, 0.972]} & \tc{\textbf{$-$0.273}}{[$-$0.488, $-$0.125]} & \tc{\textbf{0.761}}{[0.614, 0.882]} \\
+ & HCV: $\text{D}^+\text{R}^-$ & \tc{$-$0.272}{[$-$0.710, 0.088]} & \tc{0.762}{[0.491, 1.092]} & \tc{$-$0.305}{[$-$0.780, 0.082]} & \tc{0.737}{[0.458, 1.085]} \\
+ & HCV: $\text{D}^+\text{R}^+$ & \tc{0.287}{[$-$0.124, 0.525]} & \tc{1.333}{[0.883, 1.690]} & \tc{0.218}{[$-$0.022, 0.520]} & \tc{1.243}{[0.978, 1.682]} \\
+\hline
+\multirow{3}{*}{\shortstack[l]{\textbf{Center}\\\textbf{Factors}}}
+ & Log Center Size (Std) & \tc{0.122}{[$-$0.315, 0.280]} & \tc{1.130}{[0.729, 1.323]} & \tc{0.161}{[$-$0.394, 0.285]} & \tc{1.175}{[0.674, 1.330]} \\
+ & Unique Donor \% (Std) & \tc{0.056}{[$-$0.204, 0.654]} & \tc{1.058}{[0.816, 1.923]} & \tc{$-$0.026}{[$-$0.247, 0.537]} & \tc{0.974}{[0.781, 1.711]} \\
+ & Male \% (Std) & \tc{$-$0.003}{[$-$0.111, 0.076]} & \tc{0.997}{[0.895, 1.079]} & \tc{0.003}{[$-$0.104, 0.084]} & \tc{1.003}{[0.901, 1.088]} \\
+\hline
+\multirow{4}{*}{\shortstack[l]{\textbf{Covariance \&}\\\textbf{Clustering}}}
+ & Residual Variance ($\widehat{\Sigma}_{jj}$) & \tc{\textbf{4.026}}{[3.682, 4.275]} & --- & \tc{\textbf{2.381}}{[2.200, 2.626]} & --- \\
+ & Residual Covariance ($\widehat{\Sigma}_{12}$) & \multicolumn{2}{c}{\rule{0pt}{1.05em}\textbf{2.617} {\scriptsize [2.432, 2.804]}} & \multicolumn{2}{c|}{\textbf{2.617} {\scriptsize [2.432, 2.804]}} \\
+ & Latent Log-Correlation ($\widehat{r}_{12}$) & \multicolumn{4}{c|}{\rule{0pt}{1.05em}\textbf{0.845} {\scriptsize [0.831, 0.864]}} \\
+ & Intra-Cluster Correlation ($\widehat{\rho}$) & \multicolumn{4}{c|}{\rule{0pt}{1.05em}\textbf{0.007} {\scriptsize [0.001, 0.012]}} \\[1.5pt]
+\hline
+\end{tabular}%
+}
+\par\vspace{0.3ex}\noindent
+\begin{minipage}{\linewidth}
+\fontsize{8.5}{10.2}\selectfont
+\textit{Note:} Bold estimates denote significance at the 5\% level (95\% bootstrap percentile CI excludes 0 for MLE and 1 for TR). Reference categories: Female (Recipient and Donor), Non-African American, Blood Type A, BMI $< 30\text{ kg/m}^2$, and HCV $\text{D}^-\text{R}^-$. Continuous variables are standardized (Std) prior to estimation. Here $\widehat{r}_{12} = \widehat{\Sigma}_{12} / (\widehat{\Sigma}_{11}\widehat{\Sigma}_{22})^{1/2}$, and $\widehat{\Sigma}_{12} = \widehat{\Sigma}_{21}$.
+\end{minipage}
+\end{table}
+\end{document}
