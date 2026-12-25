@@ -14,16 +14,18 @@ This repository accompanies the manuscript:
 
 ## Model Formulation
 
-Let $\boldsymbol{\mathcal{T}}_k = (T_{k,j,s}) \in \mathbb{R}_+^{p \times n_k}$ denote the matrix of $p$ correlated survival times across $n_k$ subjects in center $k \in \{1, \dots, K\}$, with possibly unequal center sizes $n_1, \dots, n_K$. On the logarithmic scale $\boldsymbol{\mathcal{Y}}_k = \log \boldsymbol{\mathcal{T}}_k \in \mathbb{R}^{p \times n_k}$, given covariate matrices $\mathbf{X}_k \in \mathbb{R}^{r \times n_k}$, the clustered matrix-variate log-normal accelerated failure time (AFT) model specifies
+Let $`\boldsymbol{\mathcal{T}}_k = (T_{k,j,s}) \in \mathbb{R}_+^{p \times n_k}`$ denote the matrix of $`p`$ correlated survival times across $`n_k`$ subjects in center $`k \in \{1, \dots, K\}`$, with possibly unequal center sizes $`n_1, \dots, n_K`$. On the logarithmic scale $`\boldsymbol{\mathcal{Y}}_k = \log \boldsymbol{\mathcal{T}}_k \in \mathbb{R}^{p \times n_k}`$, given covariate matrices $`\mathbf{X}_k \in \mathbb{R}^{r \times n_k}`$, the clustered matrix-variate log-normal accelerated failure time (AFT) model specifies
 
-$$\boldsymbol{\mathcal{Y}}_k \sim \mathcal{N}_{p \times n_k}\!\left(\mathbf{B}\mathbf{X}_k,\; \boldsymbol{\Sigma},\; \boldsymbol{\Psi}_k(\rho)\right), \qquad k = 1, \dots, K,$$
+$$
+\boldsymbol{\mathcal{Y}}_k \sim \mathcal{N}_{p \times n_k}\!\left(\mathbf{B}\mathbf{X}_k,\; \boldsymbol{\Sigma},\; \boldsymbol{\Psi}_k(\rho)\right), \qquad k = 1, \dots, K,
+$$
 
 where:
-- $\mathbf{B} \in \mathbb{R}^{p \times r}$ collects endpoint-specific regression coefficients ($\exp([\mathbf{B}]_{jm})$ gives the Time Ratio),
-- $\boldsymbol{\Sigma} \in \mathbb{R}^{p \times p}$ is the positive definite cross-endpoint residual covariance matrix,
-- $\boldsymbol{\Psi}_k(\rho) = (1 - \rho)\mathbf{I}_{n_k} + \rho\mathbf{1}_{n_k}\mathbf{1}_{n_k}^\top$ captures exchangeable intra-cluster correlation across subjects within center $k$.
+- $`\mathbf{B} \in \mathbb{R}^{p \times r}`$ collects endpoint-specific regression coefficients ($`\exp([\mathbf{B}]_{jm})`$ gives the Time Ratio),
+- $`\boldsymbol{\Sigma} \in \mathbb{R}^{p \times p}`$ is the positive definite cross-endpoint residual covariance matrix,
+- $`\boldsymbol{\Psi}_k(\rho) = (1 - \rho)\mathbf{I}_{n_k} + \rho\mathbf{1}_{n_k}\mathbf{1}_{n_k}^\top`$ captures exchangeable intra-cluster correlation across subjects within center $`k`$.
 
-Estimation uses an expectation--conditional maximization (ECM) algorithm combining 2D Gauss-Hermite quadrature over center-level random effects with conditional subject-level truncated normal moments, closed-form CM updates for $\mathbf{B}$ and $\boldsymbol{\Sigma}$, and a 1D Sherman--Morrison profile search for $\rho$.
+Estimation uses an expectation--conditional maximization (ECM) algorithm combining 2D Gauss-Hermite quadrature over center-level random effects with conditional subject-level truncated normal moments, closed-form CM updates for $`\mathbf{B}`$ and $`\boldsymbol{\Sigma}`$, and a 1D Sherman--Morrison profile search for $`\rho`$.
 
 ---
 
@@ -99,7 +101,7 @@ You can also customize the cluster count `K` and target censoring proportion `p_
 
 ## Fitting Real Transplant Registry Data
 
-To fit the New England kidney transplant registry ($K = 16$ centers, $N = 8{,}730$ recipients, $p = 2$ endpoints, $r = 24$ predictors) with the manuscript settings ($Q = 9$ quadrature points, 200 max iterations, tolerance $10^{-4}$):
+To fit the New England kidney transplant registry ($`K = 16`$ centers, $`N = 8{,}730`$ recipients, $`p = 2`$ endpoints, $`r = 24`$ predictors) with the manuscript settings ($`Q = 9`$ quadrature points, 200 max iterations, tolerance $`10^{-4}`$):
 
 ```r
 source("R/fit_mvlnc.R")
@@ -156,7 +158,7 @@ pdflatex Table_Misspecification.tex
 
 ## High-Performance Computing (HPC)
 
-Large-scale Monte Carlo experiments ($1{,}200$ parameter recovery fits and $300$ misspecification fits) and $B = 100$ cluster bootstrap resamples were executed on Slurm compute nodes. See [`hpc/README.md`](hpc/README.md) for script usage and memory guidelines.
+Large-scale Monte Carlo experiments ($`1{,}200`$ parameter recovery fits and $`300`$ misspecification fits) and $`B = 100`$ cluster bootstrap resamples were executed on Slurm compute nodes. See [`hpc/README.md`](hpc/README.md) for script usage and memory guidelines.
 
 ---
 

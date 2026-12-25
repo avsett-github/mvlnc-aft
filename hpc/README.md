@@ -5,13 +5,13 @@ This directory provides Slurm batch scripts and standalone R entry points for ru
 ## Scripts
 
 - **`submit_application.sh` / `run_application.R`**:
-  Fits the OPTN Region 1 cohort ($K = 16$, $N = 8{,}730$, $p = 2$, $r = 24$) using 2D Gauss-Hermite quadrature ($Q = 9$, 81 nodes), `max_iter = 200`, and `tol = 1e-4`.
+  Fits the OPTN Region 1 cohort ($`K = 16`$, $`N = 8{,}730`$, $`p = 2`$, $`r = 24`$) using 2D Gauss-Hermite quadrature ($`Q = 9`$, 81 nodes), `max_iter = 200`, and `tol = 1e-4`.
 - **`submit_bootstrap_array.sh` / `run_bootstrap.R`**:
-  Executes $B = 100$ nonparametric cluster bootstrap resamples as a Slurm array (`--array=1-100`), warm-started from the converged full-sample MLE.
+  Executes $`B = 100`$ nonparametric cluster bootstrap resamples as a Slurm array (`--array=1-100`), warm-started from the converged full-sample MLE.
 - **`submit_simulation_array.sh` / `run_simulation.R`**:
-  Runs the 12-scenario parameter recovery design ($K \in \{15, 30, 60\}$, $p_c \in \{0\%, 15\%, 35\%, 60\%\}$, $R = 100$ replications per scenario).
+  Runs the 12-scenario parameter recovery design ($`K \in \{15, 30, 60\}`$, $`p_c \in \{0\%, 15\%, 35\%, 60\%\}`$, $`R = 100`$ replications per scenario).
 - **`submit_misspecification.sh` / `run_misspecification.R`**:
-  Runs the non-separable covariance misspecification study ($\delta \in \{0.0, 0.5, 1.0\}$, $K = 30$, $p_c = 35\%$, $R = 100$ replications).
+  Runs the non-separable covariance misspecification study ($`\delta \in \{0.0, 0.5, 1.0\}`$, $`K = 30`$, $`p_c = 35\%`$, $`R = 100`$ replications).
 
 ## Core Allocation and Memory Notes
 
