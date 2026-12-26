@@ -7,7 +7,7 @@
 
 This repository accompanies the manuscript:
 
-> **"A Matrix-Variate Log-Normal Regression Framework for Correlated Right-Censored Survival Data: Application to Kidney Transplantation"**
+> **"A Matrix-Variate Log-Normal Regression Framework for Correlated Right-Censored Survival Data"**
 > *Statistica Sinica* (Submitted).
 
 ---
